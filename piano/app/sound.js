@@ -24,6 +24,7 @@ const Sound = {
       const n = a.sampleRate * 2, nb = a.createBuffer(1, n, a.sampleRate), d = nb.getChannelData(0);
       for(let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
       this.noiseBuf = nb;
+      setTimeout(() => PianoS.load(), 0);
     }
     if(this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') this.ctx.resume().catch(() => {});
     return this.ctx;
@@ -134,8 +135,53 @@ const Sound = {
 };
 
 // each voice builds its sound into `out` and returns {rel: release seconds, max: longest life}
+// A real recorded grand piano: Salamander Grand Piano by Alexander Holm (CC BY 3.0),
+// one sample every 3 keys, loaded in the background. Until a sample is in, the
+// built-in synth piano plays instead.
+const PianoS = {
+  bufs: new Map(), started: false, failed: 0,
+  load(){
+    if(this.started || !Sound.ctx) return;
+    this.started = true;
+    const order = [];
+    for(let m = 21; m <= 108; m += 3) order.push(m);
+    order.sort((x, y) => Math.abs(x - 63) - Math.abs(y - 63));
+    const work = async () => {
+      while(order.length){
+        const m = order.shift();
+        try {
+          const r = await fetch(`samples/piano/${m}.mp3`);
+          if(!r.ok) throw new Error(r.status);
+          const ab = await r.arrayBuffer();
+          this.bufs.set(m, await new Promise((ok, bad) => Sound.ctx.decodeAudioData(ab, ok, bad)));
+        } catch(e) { this.failed++; }
+      }
+    };
+    for(let i = 0; i < 3; i++) work();
+  },
+  // the loaded sample closest to note m (null if none is close enough)
+  near(m){
+    let best = null, bd = 99;
+    for(const k of this.bufs.keys()){ const d = Math.abs(k - m); if(d < bd){ bd = d; best = k; } }
+    return bd <= 7 ? best : null;
+  },
+};
+
 const VOICES = {
   piano(a, f, m, t0, vel, out, srcs){
+    PianoS.load();
+    const k = PianoS.near(m);
+    if(k === null) return VOICES.synthPiano.call(this, a, f, m, t0, vel, out, srcs);
+    const buf = PianoS.bufs.get(k), rate = 2 ** ((m - k) / 12);
+    const s = a.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
+    // soft notes sound darker, like a real piano
+    const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.4;
+    lp.frequency.value = Math.min(18000, 1400 + vel * vel * 16000);
+    const g = a.createGain(); g.gain.value = 2.1 * vel;
+    s.connect(lp); lp.connect(g); g.connect(out); s.start(t0); srcs.push(s);
+    return {rel: m < 48 ? 0.55 : m < 72 ? 0.4 : 0.3, max: buf.duration / rate + 0.05};
+  },
+  synthPiano(a, f, m, t0, vel, out, srcs){
     const g = a.createGain(), lp = a.createBiquadFilter(); lp.type = 'lowpass';
     const dec = Math.max(0.6, 3.2 - (m - 48) * 0.035);
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.34 * vel, t0 + 0.005);

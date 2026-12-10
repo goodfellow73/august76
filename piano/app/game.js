@@ -3,10 +3,11 @@
 
 const cv = $('cv'), cx = cv.getContext('2d');
 const G = {active: false, log: []};
-const HIT_PERFECT = 0.09, HIT_GOOD = 0.2;
+const HIT_PERFECT = 0.1, HIT_GOOD = 0.24;
 const held = new Map();
 let micMuteUntil = 0, looping = false;
-const GK = new Keys(cv, {enabled: () => G.active, onDown: gameDown, onUp: gameUp});
+// in the game a finger stays on the key it landed on, and taps a little above the keys still count
+const GK = new Keys(cv, {enabled: () => G.active, onDown: gameDown, onUp: gameUp, slide: false, reach: () => Math.min(90, (KB.kh || 120) * 0.45)});
 
 // tapping the screen keys: you hear your sound, and it counts as playing that key
 function gameDown(m){
@@ -75,14 +76,9 @@ function startGame(song, notes, opt = {}){
   for(const n of ns){ n.t = +(n.t - off).toFixed(4); n.d = Math.max(0.08, n.d); n.done = false; n.res = null; end = Math.max(end, n.t + n.d); }
   for(const n of bk){ n.t -= off; bend = Math.max(bend, n.t + n.d); }
   computeGroups(ns);
-  let lo = 127, hi = 0;
-  for(const n of ns){ if(n.m < lo) lo = n.m; if(n.m > hi) hi = n.m; }
-  lo--; hi++;
-  while(isBlack(lo)) lo--; while(isBlack(hi)) hi++;
-  const whites = () => { let c = 0; for(let m = lo; m <= hi; m++) if(!isBlack(m)) c++; return c; };
-  while(whites() < 10){ lo--; while(isBlack(lo)) lo--; if(whites() < 10){ hi++; while(isBlack(hi)) hi++; } }
+  for(const n of ns) n.k = n.m;
   GK.releaseAll(); for(const h of held.values()) h.stop(); held.clear();
-  Object.assign(G, {active: true, song, src, notes: ns, bk, bi: 0, mi: 0, lo, hi, mode, speed,
+  Object.assign(G, {active: true, song, src, notes: ns, bk, bi: 0, mi: 0, lo: 60, hi: 72, keys: opt.keys || S.gkeys, mode, speed,
     inst: opt.inst || S.inst, input: mode === 'watch' ? 'none' : S.input, train: !!opt.train, label: opt.label || song.title,
     t: Math.min(-0.6 * speed, ns[0].t - 2.4 * speed), playing: true, lastTs: 0, rt: 0, idx: 0,
     hits: 0, perfect: 0, good: 0, miss: 0, wrong: 0, score: 0, streak: 0, bestStreak: 0,
@@ -122,7 +118,9 @@ function leaveGame(){
 
 function setMsg(text, secs, sub = ''){ G.msg = text; G.msgSub = sub; G.msgT = performance.now() + secs * 1000; }
 function popFx(m, kind){ G.fx.push({m, kind, t0: performance.now()}); }
-const matches = (a, b) => S.oct ? pc(a) === pc(b) : a === b;
+// n.m is the real note; n.k is the key it falls on (the same, unless Big keys moved it by octaves to fit)
+const matches = (n, m) => S.oct ? pc(n.m) === pc(m) : n.m === m || n.k === m;
+const dispKey = m => { if(m >= G.lo && m <= G.hi) return m; let d = m; while(d < G.lo) d += 12; while(d > G.hi) d -= 12; return d; };
 
 function targets(){
   const ns = G.notes; let i = G.idx;
@@ -137,7 +135,7 @@ function credit(n, grade){
   G.hits++; G.streak++; G.bestStreak = Math.max(G.bestStreak, G.streak);
   if(grade === 'perfect') G.perfect++; else G.good++;
   G.score += (grade === 'perfect' ? 100 : 60) + Math.min(G.streak, 50) * 2;
-  popFx(n.m, grade);
+  popFx(n.k, grade);
 }
 // show the last keys you pressed: green = right, red = wrong
 function addYou(m, ok){
@@ -147,7 +145,7 @@ function addYou(m, ok){
 function onKey(m, touch){
   if(!G.active) return;
   const f = {t: performance.now(), ok: null};
-  G.flash.set(m, f);
+  G.flash.set(touch ? m : dispKey(m), f);
   G.log.push({t: G.rt, m, d: touch ? null : undefined});
   if(!G.playing || G.ended || G.mode === 'watch'){ addYou(m, null); return; }
   if(G.mode === 'wait'){
@@ -155,7 +153,7 @@ function onKey(m, touch){
     if(!tg.length){ addYou(m, null); return; }
     if(G.t < tg[0].t - 0.9 * G.speed) f.ok = false;
     else {
-      const n = tg.find(x => matches(x.m, m));
+      const n = tg.find(x => matches(x, m));
       if(n){ credit(n, 'perfect'); f.ok = true; }
       else { G.wrong++; G.streak = 0; f.ok = false; }
     }
@@ -167,7 +165,7 @@ function onKey(m, touch){
   for(let i = G.idx; i < G.notes.length; i++){
     const n = G.notes[i];
     if(n.t > G.t + win) break;
-    if(n.done || !matches(n.m, m)) continue;
+    if(n.done || !matches(n, m)) continue;
     const dd = Math.abs(n.t - G.t);
     if(dd <= win && dd < bd){ bd = dd; best = n; }
   }
@@ -204,13 +202,13 @@ function step(dt){
   } else if(G.mode === 'watch'){
     for(let i = G.idx; i < ns.length && ns[i].t <= nt; i++){
       const n = ns[i];
-      if(!n.done){ n.done = true; n.res = 'auto'; if(n.t > G.t - 0.05) G.flash.set(n.m, {t: performance.now(), ok: true, auto: true, dur: n.d / G.speed}); }
+      if(!n.done){ n.done = true; n.res = 'auto'; if(n.t > G.t - 0.05) G.flash.set(n.k, {t: performance.now(), ok: true, auto: true, dur: n.d / G.speed}); }
     }
   } else {
     const win = HIT_GOOD * G.speed;
     for(let i = G.idx; i < ns.length && ns[i].t < nt - win; i++){
       const n = ns[i];
-      if(!n.done){ n.done = true; n.res = 'miss'; G.miss++; G.streak = 0; popFx(n.m, 'miss'); }
+      if(!n.done){ n.done = true; n.res = 'miss'; G.miss++; G.streak = 0; popFx(n.k, 'miss'); }
     }
   }
   schedule(nt);
@@ -272,11 +270,38 @@ function resize(){
   layoutKeys();
   $('pRot').classList.toggle('hidden', !(G.active && CH > CW && KB.kw < 34));
 }
+// which keys to show: Big keys (easy to hit), the song's keys, or all 61 like the Yamaha (C2 to C7)
+function keyRange(){
+  let slo = 127, shi = 0;
+  for(const n of G.notes){ if(n.m < slo) slo = n.m; if(n.m > shi) shi = n.m; }
+  let lo = slo - 1, hi = shi + 1;
+  if(G.keys === 'all'){ lo = Math.min(lo, 36); hi = Math.max(hi, 96); }
+  while(isBlack(lo)) lo--; while(isBlack(hi)) hi++;
+  if(G.keys === 'all') return [lo, hi];
+  const fit = Math.max(8, Math.floor((CW - 12) / 50)), want = G.keys === 'big' ? Math.min(10, fit) : 10;
+  if(G.keys === 'song' || whitesIn(lo, hi) <= fit){
+    while(whitesIn(lo, hi) < want){ lo--; while(isBlack(lo)) lo--; if(whitesIn(lo, hi) < want){ hi++; while(isBlack(hi)) hi++; } }
+    return [lo, hi];
+  }
+  // too many keys for big ones: use the stretch of `fit` white keys that holds the most notes
+  const ms = G.notes.map(n => n.m).sort((a, b) => a - b), med = ms[ms.length >> 1];
+  let best = null;
+  for(let a = slo - 12; a <= shi; a++){
+    if(isBlack(a)) continue;
+    let b = a, c = 1; while(c < fit){ b++; if(!isBlack(b)) c++; }
+    let cnt = 0; for(const m of ms) if(m >= a && m <= b) cnt++;
+    const score = cnt * 1000 - Math.abs((a + b) / 2 - med);
+    if(!best || score > best.score) best = {a, b, score};
+  }
+  return [best.a, best.b];
+}
 function layoutKeys(){
   if(!G.active) return;
+  [G.lo, G.hi] = keyRange();
+  for(const n of G.notes) n.k = dispKey(n.m);
   let whites = 0; for(let m = G.lo; m <= G.hi; m++) if(!isBlack(m)) whites++;
   const kw = (CW - 12) / whites;
-  const kh = Math.max(96, Math.min(240, CH * 0.3, kw * 5.2));
+  const kh = Math.max(110, Math.min(260, CH * 0.36, kw * 5.2));
   const top = CH - kh;
   GK.layout(G.lo, G.hi, 6, top, CW - 12, kh);
   const hudB = document.querySelector('.hud').getBoundingClientRect().bottom;
@@ -298,7 +323,7 @@ function draw(now){
   for(let i = Math.max(0, G.idx - 40); i < G.notes.length; i++){
     const n = G.notes[i];
     if(n.t > G.t + 2.6 * G.speed) break;
-    const k = GK.key(n.m); if(!k) continue;
+    const k = GK.key(n.k); if(!k) continue;
     const gap = Math.min(0.08, n.d * 0.25);
     let y1 = yOf(n.t), y0 = yOf(n.t + n.d - gap);
     if(y1 < topY - 40 || y0 >= hitY) continue;
@@ -328,7 +353,7 @@ function draw(now){
     if(f){ const life = f.dur ? f.dur * 1000 : 260; if(now - f.t < life) return f.auto ? 'play' : f.ok === false ? 'bad' : f.ok ? 'ok' : 'press'; }
     return null;
   };
-  GK.paint(cx, now, {state, targets: new Set(tg.map(n => n.m)), heard: G.input === 'mic' && Mic.on ? Mic.heard : null, oct: S.oct});
+  GK.paint(cx, now, {state, targets: new Set(tg.map(n => n.k)), heard: G.input === 'mic' && Mic.on && Mic.heard !== null ? dispKey(Mic.heard) : null, oct: S.oct});
   G.fx = G.fx.filter(f => now - f.t0 < 500);
   for(const f of G.fx){
     const k = GK.key(f.m); if(!k) continue;
@@ -410,7 +435,7 @@ const TSTEPS = [
 ];
 let TRAINP = {};
 try { TRAINP = JSON.parse(localStorage.getItem('pr-train') || '{}'); } catch(e) {}
-const trainSave = () => { if(TR.song.tmp) return; TRAINP[TR.song.id] = {si: TR.whole ? TR.secs.length : TR.si}; try { localStorage.setItem('pr-train', JSON.stringify(TRAINP)); } catch(e) {} };
+const trainSave = () => { if(TR.song.tmp) return; TRAINP[TR.song.id] = {si: TR.whole ? TR.secs.length : TR.si, parts: TR.parts}; try { localStorage.setItem('pr-train', JSON.stringify(TRAINP)); } catch(e) {} };
 function makeSections(ns){
   const N = ns.length;
   if(N <= 12) return [[0, N]];
@@ -429,9 +454,17 @@ function makeSections(ns){
 }
 function trainStart(song, notes, backing){
   const ns = notes.map(n => ({t: n.t, d: n.d, m: n.m})).sort((a, b) => a.t - b.t || b.m - a.m);
-  const secs = makeSections(ns), saved = TRAINP[song.id];
+  Object.assign(TR, {on: true, song, notes: ns, backing: backing || []});
+  trainSetup();
+}
+// the whole song as one piece, unless "Cut it into short parts" is on
+function trainSetup(){
+  const parts = TR.parts = !!S.trParts;
+  const secs = parts ? makeSections(TR.notes) : [[0, TR.notes.length]];
+  let saved = TRAINP[TR.song.id];
+  if(saved && !!saved.parts !== parts) saved = null;
   const si = saved ? Math.min(saved.si, secs.length) : 0;
-  Object.assign(TR, {on: true, song, notes: ns, backing: backing || [], secs, si: Math.min(si, secs.length - 1), step: 0, whole: si >= secs.length, kind: 'start'});
+  Object.assign(TR, {secs, si: Math.min(si, secs.length - 1), step: 0, whole: si >= secs.length, kind: 'start'});
   showTrain('start');
 }
 function trainRun(){
@@ -445,7 +478,7 @@ function trainRun(){
   const bk = TR.backing.filter(n => n.t >= t0 - 0.02 && n.t < t1);
   const st = TSTEPS[TR.step];
   startGame(TR.song, part, {mode: st.mode, speed: st.speed, backing: bk, train: true,
-    label: `Part ${TR.si + 1} of ${TR.secs.length} · ${st.name}`, watchMsg: 'Listen first'});
+    label: TR.secs.length > 1 ? `Part ${TR.si + 1} of ${TR.secs.length} · ${st.name}` : `Training · ${st.name}`, watchMsg: 'Listen first'});
 }
 function trainAdvance(){
   if(TR.whole) return;
@@ -457,8 +490,9 @@ function trainAfter(acc, stars){
   TR.acc = acc; TR.stars = stars;
   if(passed){
     if(TR.whole){ showTrain('done'); return; }
+    const last = TR.secs.length === 1 && TR.step === 2;
     trainAdvance(); trainSave();
-    showTrain(G.mode === 'watch' ? 'listened' : 'pass');
+    showTrain(last ? 'done' : G.mode === 'watch' ? 'listened' : 'pass');
   } else showTrain('fail');
 }
 function showTrain(kind){
@@ -466,7 +500,7 @@ function showTrain(kind){
   const n = TR.secs.length, pct = Math.round((TR.acc || 0) * 100);
   $('tTitle').textContent = TR.song.title;
   $('tSteps').innerHTML = TSTEPS.map((s, i) => `<span class="stp ${TR.whole || i < TR.step ? 'done' : i === TR.step ? 'cur' : ''}">${i + 1}. ${s.name}</span>`).join('') +
-    `<span class="stp ${TR.whole ? 'cur' : ''}">Whole song</span>`;
+    (n > 1 ? `<span class="stp ${TR.whole ? 'cur' : ''}">Whole song</span>` : '');
   $('tDots').innerHTML = n > 1 ? TR.secs.map((_, i) => `<i class="${TR.whole || i < TR.si ? 'done' : i === TR.si ? 'cur' : ''}"></i>`).join('') + `<small>part ${Math.min(TR.si + 1, n)} of ${n}</small>` : '';
   const next = TR.whole ? 'All parts learned! Now play the whole song in time.'
     : TR.step === 0 ? `Next is part ${TR.si + 1}: listen to it first.`
@@ -474,9 +508,10 @@ function showTrain(kind){
     : 'Now play it in time with the music.';
   let msg = '', go = 'Start', head = '';
   if(kind === 'start'){
-    msg = (n === 1 ? 'This song is one short part. ' : `The song is cut into ${n} short parts. `) +
-      'For each part: 1. listen, 2. learn it slowly, 3. play it in time. You need 75% right to go on.' +
-      (TR.whole ? ' You already learned every part.' : TR.si > 0 ? ` You stopped at part ${TR.si + 1} last time.` : '');
+    msg = (n === 1 ? 'Learn the whole song in 3 steps: 1. listen, 2. learn it slowly (the music waits for you), 3. play it in time.'
+      : `The song is cut into ${n} short parts. For each part: 1. listen, 2. learn it slowly, 3. play it in time.`) +
+      ' You need 75% right to go on.' +
+      (TR.whole ? (n === 1 ? ' You already learned this song.' : ' You already learned every part.') : TR.si > 0 ? ` You stopped at part ${TR.si + 1} last time.` : '');
     go = TR.whole ? 'Play the whole song' : TR.si > 0 ? `Go on: part ${TR.si + 1}` : 'Start';
   } else if(kind === 'listened'){ head = 'Good listening.'; msg = next; go = `Next: ${TR.whole ? 'Whole song' : TSTEPS[TR.step].name}`; }
   else if(kind === 'pass'){ head = `Passed! ${pct}% right.`; msg = (TR.step === 0 && !TR.whole ? `Part ${TR.si} learned. ` : '') + next; go = `Next: ${TR.whole ? 'Whole song' : TSTEPS[TR.step].name}`; }
@@ -485,11 +520,14 @@ function showTrain(kind){
   $('tHead').textContent = head; $('tHead').classList.toggle('hidden', !head);
   $('tMsg').textContent = msg;
   $('tGo').textContent = go;
-  $('tSkip').textContent = kind === 'start' && (TR.si > 0 || TR.whole) ? 'From part 1' : 'Skip';
+  $('tSkip').textContent = kind === 'start' && (TR.si > 0 || TR.whole) ? (n > 1 ? 'From part 1' : 'Start over') : 'Skip';
+  $('tPartsRow').classList.toggle('hidden', kind !== 'start');
+  $('tParts').checked = TR.parts;
   $('tSkip').classList.toggle('hidden', kind === 'done' || (TR.whole && kind !== 'start'));
   $('trainCard').classList.remove('hidden');
 }
 $('tGo').onclick = () => trainRun();
+$('tParts').onchange = e => { S.trParts = e.target.checked; saveS(); trainSetup(); };
 $('tSkip').onclick = () => {
   if(TR.kind === 'start' && (TR.si > 0 || TR.whole)){ TR.si = 0; TR.step = 0; TR.whole = false; trainSave(); showTrain('start'); return; }
   trainAdvance(); trainSave(); trainRun();

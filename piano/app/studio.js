@@ -21,15 +21,36 @@ function fillInstSelect(sel, val){
   sel.value = val;
 }
 
-// ------------------------------------------------------------ Piano tab
+// ------------------------------------------------------------ Piano tab: all 61 keys (C2 to C7) like the Yamaha PSR-E363
+const PK_LO = 36, PK_HI = 96, PK_WHITES = whitesIn(PK_LO, PK_HI);
+// white key width for each size; the keyboard scrolls sideways
+const pkWidth = (z, W) => z === 'all' ? W / PK_WHITES : z === 'small' ? Math.max(28, Math.min(40, W / 18))
+  : z === 'med' ? Math.max(38, Math.min(52, W / 12)) : Math.max(50, Math.min(72, W / 8));
 const Studio = {
   cv: $('pkCv'), cx: $('pkCv').getContext('2d'), keys: null, held: new Map(), trail: [], flash: new Map(),
   rec: null, take: [], takeBpm: 0, play: null, visible: false, listening: false, w: 0, h: 0, dpr: 1, lastTouch: 0, delArm: 0,
+  scroll: 0, maxScroll: 0, total: 0, kw: 0, kh: 0, aim: null, drag: null, map: $('pkMap'), mw: 0,
   init(){
     this.keys = new Keys(this.cv, {onDown: m => this.down(m), onUp: m => this.up(m)});
     $('pkInst').onchange = e => { S.inst = e.target.value; saveS(); };
-    $('pkDown').onclick = () => { S.pbase = Math.max(24, S.pbase - 12); saveS(); this.layout(); };
-    $('pkUp').onclick = () => { S.pbase = Math.min(84, S.pbase + 12); saveS(); this.layout(); };
+    $('pkDown').onclick = () => this.scrollTo(this.scroll - 7 * this.kw, true);
+    $('pkUp').onclick = () => this.scrollTo(this.scroll + 7 * this.kw, true);
+    $('pkZoom').onclick = e => { const v = e.target.closest('button')?.dataset.v; if(v){ S.pkz = v; saveS(); setSeg('pkZoom', v); this.layout(); } };
+    // drag above the keys, or on the little keyboard, to move along the 61 keys
+    this.cv.addEventListener('pointerdown', e => {
+      const r = this.cv.getBoundingClientRect(), y = e.clientY - r.top;
+      if(!this.keys.box || y >= this.keys.box.y) return;
+      this.drag = {id: e.pointerId, x: e.clientX, s: this.scroll}; this.aim = null;
+      try { this.cv.setPointerCapture(e.pointerId); } catch(err) {}
+    });
+    this.cv.addEventListener('pointermove', e => { if(this.drag && this.drag.id === e.pointerId) this.scrollTo(this.drag.s - (e.clientX - this.drag.x)); });
+    const endDrag = e => { if(this.drag && this.drag.id === e.pointerId){ this.drag = null; saveS(); } };
+    this.cv.addEventListener('pointerup', endDrag); this.cv.addEventListener('pointercancel', endDrag);
+    const mapTo = e => { const r = this.map.getBoundingClientRect(); this.scrollTo((e.clientX - r.left) / r.width * this.total - this.w / 2); };
+    this.map.addEventListener('pointerdown', e => { e.preventDefault(); this.aim = null; this.mdrag = e.pointerId; try { this.map.setPointerCapture(e.pointerId); } catch(err) {} mapTo(e); });
+    this.map.addEventListener('pointermove', e => { if(this.mdrag === e.pointerId) mapTo(e); });
+    const endMap = e => { if(this.mdrag === e.pointerId){ this.mdrag = null; saveS(); } };
+    this.map.addEventListener('pointerup', endMap); this.map.addEventListener('pointercancel', endMap);
     $('pkMetro').onclick = () => { S.metro = !S.metro; saveS(); if(S.metro) Metro.start(); else Metro.stop(); this.ui(); };
     $('pkSlower').onclick = () => { S.metBpm = Math.max(50, S.metBpm - 5); saveS(); this.ui(); };
     $('pkFaster').onclick = () => { S.metBpm = Math.min(200, S.metBpm + 5); saveS(); this.ui(); };
@@ -50,6 +71,7 @@ const Studio = {
   show(){
     this.visible = true;
     fillInstSelect($('pkInst'), S.inst);
+    setSeg('pkZoom', S.pkz);
     this.layout(); this.ui();
     if(S.metro) Metro.start();
     requestAnimationFrame(t => this.frame(t));
@@ -65,12 +87,58 @@ const Studio = {
     const W = this.w = this.cv.clientWidth, H = this.h = this.cv.clientHeight;
     if(!W || !H) return;
     this.cv.width = Math.round(W * d); this.cv.height = Math.round(H * d);
-    const whites = Math.max(8, Math.min(22, Math.round(W / 46)));
-    let lo = S.pbase; while(isBlack(lo)) lo--;
-    let hi = lo, c = 1; while(c < whites){ hi++; if(!isBlack(hi)) c++; }
-    const kh = Math.max(110, Math.min(H * 0.62, 320, H - 30));
-    this.keys.layout(lo, hi, 0, H - kh, W, kh);
-    $('pkOct').textContent = `${noteName(lo)}–${noteName(hi)}`;
+    this.kw = Math.max(W / PK_WHITES, pkWidth(S.pkz, W));
+    this.total = this.kw * PK_WHITES; this.maxScroll = Math.max(0, this.total - W);
+    this.kh = Math.max(110, Math.min(H * 0.62, 320, H - 30));
+    this.aim = null;
+    this.scroll = this.centerX(S.pmid) - W / 2;
+    this.place();
+    const md = this.mapDpr = d, mw = this.mw = this.map.clientWidth, mh = this.map.clientHeight;
+    if(mw){ this.map.width = Math.round(mw * md); this.map.height = Math.round(mh * md); }
+  },
+  centerX(m){ m = Math.max(PK_LO, Math.min(PK_HI, Math.round(m))); return (whitesIn(PK_LO, m) - (isBlack(m) ? 0 : 0.5)) * this.kw; },
+  place(){
+    this.scroll = Math.max(0, Math.min(this.maxScroll, this.scroll));
+    this.keys.layout(PK_LO, PK_HI, -this.scroll, this.h - this.kh, this.total, this.kh);
+    // remember the key in the middle, so the keyboard opens in the same place next time
+    const k = this.maxScroll > 0 && this.keys.hit(this.w / 2, this.h - 4);
+    if(k) S.pmid = k.m;
+  },
+  scrollTo(x, smooth){
+    if(smooth){ this.aim = Math.max(0, Math.min(this.maxScroll, x)); return; }
+    this.scroll = x; this.place();
+  },
+  // bring a key into view when it plays somewhere you cannot see
+  reveal(m){
+    const k = this.keys.key(m); if(!k || this.drag || this.mdrag != null) return;
+    if(k.x < 0 || k.x + k.w > this.w) this.scrollTo(this.centerX(m) - this.w / 2, true);
+  },
+  drawMap(now){
+    const c = this.map.getContext('2d'), W = this.mw, H = this.map.clientHeight, d = this.mapDpr || 1;
+    if(!W) return;
+    c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, W, H);
+    const kw = W / PK_WHITES, kh = H - 12;
+    c.fillStyle = '#0d0f13'; c.fillRect(0, 0, W, H);
+    let i = 0;
+    for(let m = PK_LO; m <= PK_HI; m++){
+      if(isBlack(m)) continue;
+      const lit = this.held.has(m) || (this.flash.get(m) || 0) > now;
+      c.fillStyle = lit ? colorOf(m) : '#e9e6dc'; c.fillRect(i * kw + 0.5, 0, kw - 1, kh);
+      if(pc(m) === 0){
+        const t = 'C' + (m / 12 - 1);
+        c.fillStyle = '#9aa1ad'; c.font = '700 10px system-ui,sans-serif'; c.textAlign = 'left'; c.textBaseline = 'bottom';
+        c.fillText(t, Math.min(i * kw + 1, W - c.measureText(t).width - 1), H);
+      }
+      i++;
+    }
+    for(let m = PK_LO; m <= PK_HI; m++){
+      if(!isBlack(m)) continue;
+      const x = whitesIn(PK_LO, m) * kw, lit = this.held.has(m) || (this.flash.get(m) || 0) > now;
+      c.fillStyle = lit ? colorOf(m) : '#15161a'; c.fillRect(x - kw * 0.32, 0, kw * 0.64, kh * 0.6);
+    }
+    const x0 = this.scroll / this.total * W, x1 = Math.min(this.total, this.scroll + this.w) / this.total * W;
+    c.fillStyle = 'rgba(13,15,19,0.55)'; c.fillRect(0, 0, x0, kh); c.fillRect(x1, 0, W - x1, kh);
+    c.strokeStyle = '#ffcf48'; c.lineWidth = 2.5; rrect(c, x0 + 1, 1, Math.max(6, x1 - x0 - 2), kh - 2, 4); c.stroke();
   },
   ui(){
     const r = !!this.rec, p = !!this.play, n = this.take.length;
@@ -87,7 +155,7 @@ const Studio = {
     $('pkStat').textContent = r ? 'Recording… play your song, then press Stop.'
       : p ? 'Playing your song.'
       : n ? `Recorded ${n} notes (${fmtTime(dur)}). Play it, save it, or record again.`
-      : (this.w && this.w < this.h ? 'Tap the keys to play. Turn the phone sideways for more keys.' : 'Tap the keys to play. Press Record to make a song.');
+      : 'Tap the keys to play. Slide the little keyboard above to see all 61 keys.';
   },
   down(m){
     Sound.ac();
@@ -115,6 +183,7 @@ const Studio = {
     if(m > 96 || m < 24 || this.held.size || now - this.lastTouch < 600) return;
     this.trail.push({m, t0: now, t1: now + 300});
     this.flash.set(m, now + 300);
+    this.reveal(m);
     if(this.rec && this.rec.t0 <= now){
       const t = (now - this.rec.t0) / 1000, prev = this.rec.lastHeard;
       if(prev && prev.t + prev.d > t) prev.d = Math.max(0.1, t - prev.t);
@@ -193,7 +262,12 @@ const Studio = {
   },
   frame(now){
     if(!this.visible) return;
-    if(this.cv.clientWidth !== this.w || this.cv.clientHeight !== this.h) this.layout();
+    if(this.cv.clientWidth !== this.w || this.cv.clientHeight !== this.h || this.map.clientWidth !== this.mw) this.layout();
+    if(this.aim !== null){
+      const dx = this.aim - this.scroll;
+      if(Math.abs(dx) < 1){ this.scroll = this.aim; this.aim = null; saveS(); } else this.scroll += dx * 0.25;
+      this.place();
+    }
     const c = this.cx, W = this.w, H = this.h, kb = this.keys.box;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.fillStyle = '#0d0f13'; c.fillRect(0, 0, W, H);
@@ -203,7 +277,7 @@ const Studio = {
     if(P){
       const a = Sound.ctx, el = (now - P.start) / 1000;
       while(P.i < P.notes.length && P.notes[P.i].t <= el + 0.2){ const n = P.notes[P.i++]; Sound.play(n.m, n.d, {inst: S.inst, when: P.acStart + n.t}); }
-      while(P.vi < P.notes.length && P.notes[P.vi].t <= el){ const n = P.notes[P.vi++]; this.trail.push({m: n.m, t0: now, t1: now + n.d * 1000}); this.flash.set(n.m, now + n.d * 1000); }
+      while(P.vi < P.notes.length && P.notes[P.vi].t <= el){ const n = P.notes[P.vi++]; this.trail.push({m: n.m, t0: now, t1: now + n.d * 1000}); this.flash.set(n.m, now + n.d * 1000); this.reveal(n.m); }
       const last = P.notes[P.notes.length - 1];
       if(P.vi >= P.notes.length && el > last.t + last.d + 0.3) this.stopPlay();
       if(a && a.state !== 'running') a.resume().catch(() => {});
@@ -234,6 +308,13 @@ const Studio = {
     }
     const state = m => { const f = this.flash.get(m); return f && f > now ? 'play' : null; };
     this.keys.paint(c, now, {state, heard: this.listening && Mic.on ? Mic.heard : null});
+    if(this.scroll > 2 || this.scroll < this.maxScroll - 2){
+      // arrows at the edges: more keys this way
+      c.fillStyle = 'rgba(255,207,72,0.8)'; c.font = '800 22px system-ui,sans-serif'; c.textBaseline = 'middle';
+      if(this.scroll > 2){ c.textAlign = 'left'; c.fillText('‹', 6, kb.y - 18); }
+      if(this.scroll < this.maxScroll - 2){ c.textAlign = 'right'; c.fillText('›', W - 6, kb.y - 18); }
+    }
+    this.drawMap(now);
     requestAnimationFrame(t => this.frame(t));
   },
 };

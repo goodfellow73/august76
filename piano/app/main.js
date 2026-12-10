@@ -56,7 +56,7 @@ function renderLists(){
 // ------------------------------------------------------------ song sheet (options before playing)
 let cur = null;
 const MODE_HELP = {
-  train: 'Learn it step by step. The song is cut into short parts: listen, learn it slowly, then play it in time.',
+  train: 'Learn it step by step: listen to it, learn it slowly, then play it in time.',
   wait: 'The music stops at each note until you play the right key. Best for learning.',
   play: 'The music keeps going. Hit each key in time to score Perfect or Good.',
   watch: 'The app plays the song for you so you can watch which keys to press.'};
@@ -64,8 +64,13 @@ const INPUT_HELP = {
   mic: 'The phone listens to your keyboard. Play one key at a time.',
   midi: 'Connect the Yamaha USB TO HOST port with a USB OTG cable. Chrome on Android only.',
   touch: 'Tap the keys on the screen. You hear the sound you pick below.'};
+const KEYS_HELP = {
+  big: 'Big keys that are easy to hit. If a song needs more keys, its notes move up or down an octave to fit.',
+  song: 'Just the keys this song uses. Big songs get smaller keys.',
+  all: 'All 61 keys, C2 to C7, like your keyboard. Best with the microphone, or turn the phone sideways.'};
 function syncSheet(){
-  setSeg('segMode', S.mode); setSeg('segInput', S.input); setSeg('segSpeed', S.speed);
+  setSeg('segMode', S.mode); setSeg('segInput', S.input); setSeg('segSpeed', S.speed); setSeg('segKeys', S.gkeys);
+  $('keysHelp').textContent = KEYS_HELP[S.gkeys] || '';
   $('modeHelp').textContent = MODE_HELP[S.mode];
   $('inputHelp').textContent = S.mode === 'watch' ? 'Watch mode does not listen; it plays the music for you.' : INPUT_HELP[S.input];
   $('optOct').checked = S.oct; $('optSol').checked = S.sol;
@@ -92,6 +97,8 @@ async function openSheet(s){
     const sel = s.sel || defaultSel(s, tracks);
     $('optMel').checked = s.mel !== false;
     $('trackList').innerHTML = tracks.map((t, i) => `<label class="toggle"><input type="checkbox" data-tr="${i}" ${sel.includes(i) ? 'checked' : ''}> ${esc(t.name)} <small style="color:var(--dim)">${t.n} notes${t.drums ? ', drums' : ''}</small></label>`).join('');
+    $('trackPick').classList.add('hidden'); $('trackMore').textContent = 'Change';
+    trackSum();
     $('trackBox').classList.remove('hidden');
   }
   const multi = tracks.length > 1;
@@ -107,6 +114,23 @@ $('segSpeed').onclick = e => { const v = e.target.closest('button')?.dataset.v; 
 $('optOct').onchange = e => { S.oct = e.target.checked; saveS(); };
 $('optSol').onchange = e => { S.sol = e.target.checked; saveS(); };
 $('optBk').onchange = () => syncSheet();
+$('segKeys').onclick = e => { const v = e.target.closest('button')?.dataset.v; if(v){ S.gkeys = v; saveS(); syncSheet(); } };
+// the song is played as one piece: all its parts together (the list is only for choosing parts by hand)
+function trackSum(){
+  const s = cur && cur.song; if(!s || s.builtin || !cur.parsed) return;
+  const tr = cur.parsed.tracks, boxes = [...$('trackList').querySelectorAll('input')];
+  const sel = boxes.filter(x => x.checked).map(x => +x.dataset.tr), all = defaultSel(s, tr);
+  const mel = $('optMel').checked, made = s.kind === 'made' || s.kind === 'fusion';
+  let t;
+  if(!sel.length) t = 'Nothing picked yet';
+  else if(made && sel.length === 1 && sel[0] === 0) t = mel ? 'The melody. Bass and drums play along.' : 'The tune. Bass and drums play along.';
+  else if(all.length === sel.length && all.every(i => sel.includes(i))) t = (mel ? 'The whole song as one tune (top notes).' : 'The whole song, every note.') + (tr.length > sel.length ? ' Drums play along.' : '');
+  else t = `${sel.length} of ${tr.length} parts. The rest plays along.`;
+  $('trackSum').textContent = t;
+}
+$('trackMore').onclick = () => { const h = $('trackPick').classList.toggle('hidden'); $('trackMore').textContent = h ? 'Change' : 'Done'; };
+$('trackList').onchange = trackSum;
+$('optMel').addEventListener('change', trackSum);
 $('shInst').onchange = e => { S.inst = e.target.value; saveS(); if(e.target.value === 'mine' && !Sound.my) toast('Record your sound in the Sounds tab first'); else Sound.play(60, 0.4, {inst: e.target.value}); };
 $('shBack').onclick = () => $('sheet').classList.add('hidden');
 $('sheet').onclick = e => { if(e.target.id === 'sheet') $('sheet').classList.add('hidden'); };
