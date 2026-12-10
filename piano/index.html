@@ -34,6 +34,7 @@ h1{font-size:clamp(30px,7vw,44px);line-height:1.05;margin:0;letter-spacing:-.02e
 .brand p{margin:4px 0 0;color:var(--muted);font-size:15px}
 .ttl{font-size:clamp(28px,6vw,38px);line-height:1.1;margin:8px 0 4px;letter-spacing:-.02em}
 .lead{color:var(--muted);margin:0 0 16px}
+.credit{color:var(--muted);font-size:13px;margin:16px 4px 8px}.credit a{color:var(--ink)}
 .actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:12px}
 .big{display:flex;align-items:center;justify-content:center;gap:10px;min-height:56px;border-radius:14px;background:var(--panel2);border:1px solid var(--edge);font-weight:700;padding:10px 14px;text-align:center}
 .big.primary{background:var(--hi);color:#1b1608;border-color:transparent}
@@ -80,6 +81,8 @@ h1{font-size:clamp(30px,7vw,44px);line-height:1.05;margin:0;letter-spacing:-.02e
 .toggle{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px}
 .toggle input{width:22px;height:22px;accent-color:#ffcf48;flex:none}
 .tracks{display:grid;gap:2px;max-height:220px;overflow:auto;padding:4px 0}
+.tsum{display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:15px}
+.tsum .chip{min-height:40px;flex:none}
 .row{display:flex;gap:8px;margin-top:18px;flex-wrap:wrap}
 .btn{min-height:50px;padding:0 18px;border-radius:12px;font-weight:700;background:var(--panel2);border:1px solid var(--edge)}
 .btn.primary{background:var(--hi);color:#1b1608;border-color:transparent;flex:1}
@@ -141,8 +144,12 @@ h1{font-size:clamp(30px,7vw,44px);line-height:1.05;margin:0;letter-spacing:-.02e
 #pianoTab{position:fixed;left:0;right:0;top:0;bottom:calc(var(--tabh) + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 8px max(10px,env(safe-area-inset-left));user-select:none;-webkit-user-select:none}
 .ptop{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .ptop .sel{flex:1 1 150px;width:auto;min-height:44px}
-.octs{display:flex;align-items:center;gap:6px}
-.octs span{min-width:64px;text-align:center;font-size:14px;font-weight:700;color:var(--muted)}
+.pnav{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pmap{display:flex;align-items:center;gap:4px;flex:1 1 240px;min-width:0}
+.pmap .icon{width:40px;height:40px;font-size:26px;line-height:1;flex:none}
+#pkMap{flex:1;min-width:0;height:40px;display:block;touch-action:none;border-radius:8px;cursor:pointer}
+.zoom{flex:1 1 220px;gap:4px}
+.zoom button{min-height:40px;padding:4px 6px;font-size:14px}
 .chip{min-height:44px;padding:0 14px;border-radius:999px;background:var(--panel2);border:1px solid var(--edge);font-weight:700;font-size:14px;white-space:nowrap}
 .chip.on{background:#2c2614;border-color:var(--hi);color:var(--hi)}
 .beat{display:flex;gap:4px;align-items:center}
@@ -155,7 +162,7 @@ h1{font-size:clamp(30px,7vw,44px);line-height:1.05;margin:0;letter-spacing:-.02e
 .pbar .rec.recording{background:var(--bad);color:#fff;border-color:transparent}
 .pbar .rec.recording svg{color:#fff}
 .pstat{color:var(--muted);font-size:14px;min-height:20px;text-align:center}
-@media(max-height:500px){#pianoTab{gap:6px;padding-top:max(6px,env(safe-area-inset-top))}.pstat{display:none}.pbar .btn,.chip,.ptop .sel{min-height:40px}.octs .icon{height:40px}}
+@media(max-height:500px){#pianoTab{gap:6px;padding-top:max(6px,env(safe-area-inset-top))}.pstat{display:none}.pbar .btn,.chip,.ptop .sel{min-height:40px}.pmap .icon,#pkMap,.zoom button{height:36px;min-height:36px}}
 /* sounds tab */
 .igrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .inst{display:flex;align-items:center;gap:10px;min-height:62px;padding:8px 12px;border-radius:14px;background:var(--panel);border:1px solid var(--edge);text-align:left}
@@ -221,9 +228,12 @@ h1{font-size:clamp(30px,7vw,44px);line-height:1.05;margin:0;letter-spacing:-.02e
 <section id="pianoTab" class="hidden">
   <div class="ptop">
     <select id="pkInst" class="sel" aria-label="Sound"></select>
-    <div class="octs"><button class="icon" id="pkDown" aria-label="Lower keys">−</button><span id="pkOct"></span><button class="icon" id="pkUp" aria-label="Higher keys">+</button></div>
     <div class="beat"><button class="chip" id="pkMetro">Beat off</button><button class="icon" id="pkSlower" aria-label="Slower beat">−</button><button class="icon" id="pkFaster" aria-label="Faster beat">+</button></div>
     <button class="chip" id="pkListen">Hear my keyboard</button>
+  </div>
+  <div class="pnav">
+    <div class="pmap"><button class="icon" id="pkDown" aria-label="Lower keys">‹</button><canvas id="pkMap" aria-label="All 61 keys: drag to move"></canvas><button class="icon" id="pkUp" aria-label="Higher keys">›</button></div>
+    <div class="seg zoom" id="pkZoom" aria-label="Key size"><button data-v="big">Big</button><button data-v="med">Medium</button><button data-v="small">Small</button><button data-v="all">All 61</button></div>
   </div>
   <canvas id="pkCv"></canvas>
   <div class="pstat" id="pkStat"></div>
@@ -282,6 +292,7 @@ h1{font-size:clamp(30px,7vw,44px);line-height:1.05;margin:0;letter-spacing:-.02e
     <h3>Try it</h3>
     <canvas id="tryCv"></canvas>
   </section>
+  <p class="credit">The Piano sound is a real Yamaha C5 grand piano: the <a href="https://github.com/Tonejs/audio" target="_blank" rel="noopener">Salamander Grand Piano</a> recordings by Alexander Holm, shared under <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>.</p>
 </div></main>
 
 <nav id="tabs" aria-label="Sections">
@@ -301,13 +312,18 @@ h1{font-size:clamp(30px,7vw,44px);line-height:1.05;margin:0;letter-spacing:-.02e
     <small class="help" id="inputHelp"></small></div>
   <div class="field"><span>Speed</span>
     <div class="seg" id="segSpeed"><button data-v="0.5">50%</button><button data-v="0.75">75%</button><button data-v="1">100%</button><button data-v="1.25">125%</button></div></div>
+  <div class="field"><span>Keys on screen</span>
+    <div class="seg" id="segKeys"><button data-v="big">Big keys</button><button data-v="song">Song’s keys</button><button data-v="all">All 61 keys</button></div>
+    <small class="help" id="keysHelp"></small></div>
   <label class="field"><span>Sound of the screen keys</span><select id="shInst" class="sel"></select></label>
   <div id="bkRow"><label class="toggle"><input type="checkbox" id="optBk"> <span id="bkLabel">Add drums and bass</span></label><small class="help" id="bkHelp"></small></div>
   <label class="toggle"><input type="checkbox" id="optOct"> Any octave counts (easier with the microphone)</label>
   <label class="toggle"><input type="checkbox" id="optSol"> Show Do Re Mi instead of letters</label>
-  <div id="trackBox" class="field hidden"><span>Parts to play</span>
-    <label class="toggle"><input type="checkbox" id="optMel"> Melody only: just the top note (best for the microphone)</label>
-    <div class="tracks" id="trackList"></div></div>
+  <div id="trackBox" class="field hidden"><span>What you play</span>
+    <div class="tsum"><span id="trackSum"></span><button class="chip" id="trackMore">Change</button></div>
+    <div id="trackPick" class="hidden">
+      <label class="toggle"><input type="checkbox" id="optMel"> Melody only: just the top note (best for the microphone)</label>
+      <div class="tracks" id="trackList"></div></div></div>
   <div class="row"><button class="btn" id="shBack">Back</button><button class="btn primary" id="shStart">Start</button></div>
   <div class="row small"><button class="btn hidden" id="shDown">Download .mid</button><button class="btn danger hidden" id="shDel">Delete</button></div>
 </div></div>
@@ -341,6 +357,7 @@ h1{font-size:clamp(30px,7vw,44px);line-height:1.05;margin:0;letter-spacing:-.02e
   <div class="dots" id="tDots"></div>
   <p class="thead hidden" id="tHead"></p>
   <p class="sub" id="tMsg"></p>
+  <label class="toggle" id="tPartsRow"><input type="checkbox" id="tParts"> Cut it into short parts (for long songs)</label>
   <div class="row"><button class="btn" id="tExit">Exit</button><button class="btn" id="tSkip">Skip</button><button class="btn primary" id="tGo">Start</button></div>
 </div></div>
 

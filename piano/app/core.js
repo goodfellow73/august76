@@ -8,6 +8,7 @@ const SOL = {C:'Do',D:'Re',E:'Mi',F:'Fa',G:'Sol',A:'La',B:'Si'};
 const COL = {C:'#de2424',D:'#f07a1c',E:'#d9b400',F:'#289e40',G:'#2250c8',A:'#16a8a8',B:'#603ca0'};
 const pc = m => ((m % 12) + 12) % 12;
 const isBlack = m => [1,3,6,8,10].includes(pc(m));
+const whitesIn = (lo, hi) => { let c = 0; for(let m = lo; m <= hi; m++) if(!isBlack(m)) c++; return c; };
 const letter = m => NAMES[pc(m)][0];
 const colorOf = m => COL[letter(m)];
 function label(m){
@@ -27,7 +28,7 @@ const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStar
 
 // ------------------------------------------------------------ instruments
 const INSTS = [
-  {id:'piano', name:'Piano', prog:0, about:'Soft piano'},
+  {id:'piano', name:'Piano', prog:0, about:'A real grand piano'},
   {id:'guitar', name:'Guitar', prog:25, about:'Plucked strings'},
   {id:'voice', name:'Voice', prog:52, about:'A singing “aah”'},
   {id:'strings', name:'Strings', prog:48, about:'Violins, smooth'},
@@ -106,7 +107,7 @@ for(const s of BUILTIN){ s.builtin = true; BUILTIN_NOTES[s.id] = parseSrc(s.src,
 
 // ------------------------------------------------------------ settings
 const DEF = {mode:'wait', input:'mic', speed:1, oct:true, sol:false, sens:0.5, inst:'piano', backing:false, bkBuilt:false,
-  metro:false, metBpm:100, pbase:60, fstyle:'mashup', fenergy:'normal',
+  metro:false, metBpm:100, pmid:60, pkz:'big', gkeys:'big', trParts:false, fstyle:'mashup', fenergy:'normal',
   syn:{shape:'sawtooth', bright:0.5, atk:0.15, len:0.4, wob:0.3, echo:0.3}};
 let S = JSON.parse(JSON.stringify(DEF));
 try {

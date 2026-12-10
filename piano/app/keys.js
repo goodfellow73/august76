@@ -1,6 +1,8 @@
 'use strict';
 // Piano Rain: an on-screen keyboard drawn on a canvas, with the sticker letters,
 // multi-touch, and sliding from key to key.
+// Options: enabled(), onDown(m), onUp(m), slide (default true: sliding a finger plays the next key),
+// reach() (extra pixels above the keys that still count as pressing the key below).
 
 function rrect(c, x, y, w, h, r){
   r = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -28,7 +30,7 @@ class Keys {
       this.press(k.m);
     });
     canvas.addEventListener('pointermove', e => {
-      if(!this.ptr.has(e.pointerId)) return;
+      if(!this.ptr.has(e.pointerId) || o.slide === false) return;
       const k = this.hit(...pos(e)), old = this.ptr.get(e.pointerId), m = k ? k.m : null;
       if(m === old) return;
       if(old !== null) this.release(old);
@@ -66,8 +68,8 @@ class Keys {
   }
   key(m){ return this.map.get(m); }
   hit(px, py){
-    const b = this.box;
-    if(!b || py < b.y || py > b.y + b.h + 4) return null;
+    const b = this.box, reach = this.o.reach ? this.o.reach() : 0;
+    if(!b || py < b.y - reach || py > b.y + b.h + 24) return null;
     for(const k of this.keys) if(k.black && py < b.y + b.bh && px >= k.x && px <= k.x + k.w) return k;
     for(const k of this.keys) if(!k.black && px >= k.x && px < k.x + k.w) return k;
     return null;
@@ -81,8 +83,9 @@ class Keys {
     const stOf = m => (o.state && o.state(m)) || (this.down.has(m) ? 'press' : null);
     const fs = Math.max(11, Math.min(30, kw * 0.55));
     c.textAlign = 'center'; c.textBaseline = 'middle';
+    const cw = c.canvas.clientWidth || 1e9, vis = k => k.x + k.w > 0 && k.x < cw;
     for(const k of this.keys){
-      if(k.black) continue;
+      if(k.black || !vis(k)) continue;
       const st = stOf(k.m), col = colorOf(k.m), isT = tg && tg.has(k.m);
       let fill = '#f7f5ee';
       if(st === 'ok') fill = '#bff0cf';
@@ -96,6 +99,7 @@ class Keys {
       else if(isT && !st){ c.fillStyle = col; c.fillRect(k.x + 1, top, k.w - 2, 6); }
       const sy = top + kh - Math.min(kh * 0.36, k.w * 1.25) - 4, sh = top + kh - 6 - sy;
       if(k.w > 16){ rrect(c, k.x + 4, sy, k.w - 8, sh, 4); c.fillStyle = '#fdfdfb'; c.fill(); c.strokeStyle = '#d4d4cc'; c.stroke(); }
+      if(k.w < 13 && pc(k.m) !== 0) continue;
       c.fillStyle = col;
       const lab = S.sol ? SOL[letter(k.m)] : letter(k.m);
       c.font = `700 ${S.sol ? fs * 0.62 : fs}px Georgia,"Times New Roman",serif`;
@@ -103,7 +107,7 @@ class Keys {
       if(k.m === 60){ c.lineWidth = 2; c.strokeStyle = col; c.beginPath(); c.arc(k.x + k.w / 2, sy + sh * 0.5, Math.min(k.w * 0.36, sh * 0.42), 0, 7); c.stroke(); }
     }
     for(const k of this.keys){
-      if(!k.black) continue;
+      if(!k.black || !vis(k)) continue;
       const st = stOf(k.m), col = colorOf(k.m), isT = tg && tg.has(k.m);
       let body = '#0b0b0d', face = '#26262b';
       if(st === 'ok'){ body = face = '#1d7a45'; }
